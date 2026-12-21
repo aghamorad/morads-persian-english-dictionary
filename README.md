@@ -2,7 +2,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/aghamorad/morads-persian-english-dictionary)](https://github.com/aghamorad/morads-persian-english-dictionary/releases/latest)
 
-A Persian → English dictionary for Kindle and an installable browser lookup app for macOS, Windows, Android and iPhone, built from three reusable lexical sources and indexed for Persian as it is actually written.
+A Persian → English dictionary for Kindle and an installable browser lookup app (now including **Morad's English Thesaurus** from Grady Ward's public-domain Moby Thesaurus II) for macOS, Windows, Android and iPhone, built from reusable lexical sources and indexed for Persian as it is actually written.
 
 **79,591 canonical entries, indexed under 921,287 unique Kindle lookup terms.** The browser edition contains 837,624 searchable forms.
 

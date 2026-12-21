@@ -9,6 +9,7 @@ import shutil
 from collections import defaultdict
 from pathlib import Path
 
+from export_thesaurus import export_thesaurus
 from make_source import (
     LexiconEntry, assign_aliases, load_dehkhoda, load_editorial,
     load_hmt, load_kaikki, merge_key,
@@ -90,6 +91,7 @@ def main() -> None:
     )
     parser.add_argument("--web", type=Path, default=Path("web"))
     parser.add_argument("--cover", type=Path, default=Path("build/cover.png"))
+    parser.add_argument("--thesaurus", type=Path, default=None, help="Optional mthesaur.txt to bundle Morad's Thesaurus")
     parser.add_argument("--out", type=Path, default=Path("site"))
     args = parser.parse_args()
 
@@ -98,7 +100,10 @@ def main() -> None:
     load_dehkhoda(args.dehkhoda, entries)
     load_hmt(args.hmt_body, entries)
     load_editorial(args.editorial, entries)
-    print(json.dumps(export_site(entries, args.out, args.web, args.cover), ensure_ascii=False))
+    result = export_site(entries, args.out, args.web, args.cover)
+    if args.thesaurus and args.thesaurus.is_file():
+        result["thesaurus"] = export_thesaurus(args.thesaurus, args.out)
+    print(json.dumps(result, ensure_ascii=False))
 
 
 if __name__ == "__main__":

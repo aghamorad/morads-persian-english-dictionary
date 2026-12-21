@@ -1,7 +1,7 @@
 {
-  "name": "Morad's Persian–English Dictionary",
-  "short_name": "Morad's Dictionary",
-  "description": "Persian–English word, idiom and slang lookup",
+  "name": "Morad's Dictionary & Thesaurus",
+  "short_name": "Dictionary",
+  "description": "Offline Persian–English dictionary and Moby English thesaurus",
   "lang": "en",
   "start_url": "./",
   "scope": "./",

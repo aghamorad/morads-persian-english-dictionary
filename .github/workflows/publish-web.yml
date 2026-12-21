@@ -26,14 +26,23 @@ jobs:
           python-version: '3.12'
       - name: Check source integrity and download pinned lexical data
         run: python fetch_sources.py
+      - name: Fetch public-domain Moby Thesaurus II (Gutenberg #3202)
+        run: |
+          mkdir -p data
+          curl --fail --location --retry 3 --show-error --silent \
+            'https://www.gutenberg.org/files/3202/files/mthesaur.txt' --output data/mthesaur.txt \
+          || curl --fail --location --retry 3 --show-error --silent \
+            'https://archive.org/download/mobythesauruslis03202gut/mthesaur.txt' --output data/mthesaur.txt
+          echo "7c9742b1ed94435a893c0719b426725edb8a5242f8c526a75461bd6cee2dfd32  data/mthesaur.txt" | sha256sum -c -
       - name: Run regression tests
         run: python -m unittest discover -s tests -v
-      - name: Build cross-platform dictionary
+      - name: Build cross-platform dictionary and thesaurus
         run: |
           python export_web.py \
             --hmt-body data/hmt-body.data \
             --dehkhoda data/dehkhoda-lexicon.json \
             --kaikki data/kaikki-persian.jsonl \
+            --thesaurus data/mthesaur.txt \
             --cover build/cover.png --out site
       - name: Detect whether GitHub Pages is enabled
         id: pages

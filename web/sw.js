@@ -1,9 +1,19 @@
-/* Network-first for freshness; full offline pack is explicitly downloaded in the UI. */
-const CACHE = "morad-persian-dictionary-v4";
+/* Network-first for freshness; full offline packs are downloaded explicitly in the UI. */
+const CACHE = "morad-persian-dictionary-v5";
+const SHELL = [
+  "./",
+  "./index.html",
+  "./manifest.webmanifest",
+  "./icon.svg",
+  "./benign-monster-octopus.png",
+  "./data/manifest.json",
+];
 self.addEventListener("install", event => {
-  event.waitUntil(caches.open(CACHE).then(cache =>
-    cache.addAll(["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./data/manifest.json"])
-  ).then(() => self.skipWaiting()));
+  event.waitUntil(
+    caches.open(CACHE)
+      .then(cache => cache.addAll(SHELL))
+      .then(() => self.skipWaiting())
+  );
 });
 self.addEventListener("activate", event => {
   event.waitUntil(
@@ -11,6 +21,9 @@ self.addEventListener("activate", event => {
       .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
+});
+self.addEventListener("message", event => {
+  if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
 });
 self.addEventListener("fetch", event => {
   const req = event.request;
@@ -22,7 +35,7 @@ self.addEventListener("fetch", event => {
       if (response.ok) await cache.put(req, response.clone());
       return response;
     } catch (err) {
-      const cached = await cache.match(req, {ignoreSearch:true});
+      const cached = await cache.match(req, { ignoreSearch: true });
       if (cached) return cached;
       if (req.mode === "navigate") {
         const shell = await cache.match("./index.html");
