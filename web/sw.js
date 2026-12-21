@@ -1,12 +1,16 @@
 /* Network-first for freshness; full offline pack is explicitly downloaded in the UI. */
-const CACHE = "morad-persian-dictionary-v1";
+const CACHE = "morad-persian-dictionary-v2";
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache =>
     cache.addAll(["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./data/manifest.json"])
   ).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", event => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches.keys()
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
 });
 self.addEventListener("fetch", event => {
   const req = event.request;
