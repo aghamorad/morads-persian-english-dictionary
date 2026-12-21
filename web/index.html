@@ -69,10 +69,23 @@ let manifest, serial = 0, debounce;
 
 function normalize(value) {
   return value.normalize("NFKC")
-    .replace(/[\u0640\u200c\u200d]/g, "")
-    .replace(/[يى]/g, "ی").replace(/ك/g, "ک")
-    .replace(/[ۀة]/g, "ه").replace(/[إأٱ]/g, "ا")
+    .replace(/[\u0640\u200b\u200c\u200d\u200e\u200f\u00ad\ufeff\u202a-\u202e\u2066-\u2069]/g, "")
+    .replace(/[يىے]/g, "ی").replace(/ك/g, "ک")
+    .replace(/[ۀةەہۂۃ]/g, "ه").replace(/[إأٱ]/g, "ا")
     .replace(/\p{Mn}/gu, "").replace(/\s+/g, " ").trim();
+}
+function candidateTerms(term) {
+  const out = [term];
+  const nospace = term.replace(/ /g, "");
+  if (nospace && nospace !== term) out.push(nospace);
+  const hamzaVariants = [
+    term.replace(/ئ/g, "ا").replace(/ؤ/g, "و"),
+    term.replace(/ئ/g, "ی").replace(/ؤ/g, "و"),
+    nospace.replace(/ئ/g, "ا").replace(/ؤ/g, "و"),
+    nospace.replace(/ئ/g, "ی").replace(/ؤ/g, "و"),
+  ];
+  for (const v of hamzaVariants) if (v && !out.includes(v)) out.push(v);
+  return out;
 }
 function shard(term) { return term.codePointAt(0).toString(16).padStart(4, "0"); }
 function paragraph(text, className) {
@@ -154,7 +167,15 @@ async function lookup() {
     }
     const index = await json("data/index/" + shard(term) + ".json");
     if (id !== serial) return;
-    if (Object.hasOwn(index, term)) await showEntry(index[term], id);
+    let targetKey = null;
+    for (const candidate of candidateTerms(term)) {
+      if (manifest.index_shards.includes(shard(candidate))) {
+        const idx = candidate === term ? index : await json("data/index/" + shard(candidate) + ".json");
+        if (id !== serial) return;
+        if (Object.hasOwn(idx, candidate)) { targetKey = idx[candidate]; break; }
+      }
+    }
+    if (targetKey) await showEntry(targetKey, id);
     else showSuggestions(index, term);
     if (id === serial) status.textContent = manifest.entries.toLocaleString() + " entries · " + manifest.lookup_terms.toLocaleString() + " searchable forms";
   } catch (e) {

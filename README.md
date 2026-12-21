@@ -14,7 +14,7 @@ A Persian → English dictionary for Kindle and an installable browser lookup ap
 
 | | |
 |---|---|
-| Version | 1.4.0 |
+| Version | 1.4.1 |
 | Canonical entries | 79,590 |
 | Indexed lookup terms | 921,287 |
 | Direction | Persian → English |

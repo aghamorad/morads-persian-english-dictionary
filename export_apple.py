@@ -2,12 +2,13 @@
 """Export Morad's Persian-English Dictionary to a native Apple Dictionary bundle.
 
 Reads the same published web data shards (entries + lookup index) that
-export_web.py produces, cleans known source-data formatting artifacts, adds
-literal macOS Look Up index forms (ZWNJ, Arabic kaf/yeh, alef maqsura, ezafeh,
-and plural ZWNJ forms), fixes BiDi/RTL directionality (RTL headwords and
-embedded Persian runs, LTR English definitions), styles register tags as pills,
-and emits Apple Dictionary Development Kit XML plus Dark-Mode-ready CSS and
-plist metadata.
+export_web.py produces, cleans known source-data formatting and ZWNJ hygiene
+artifacts, adds comprehensive literal macOS Look Up index forms (nim-faseleh /
+ZWNJ, space, and glued forms for silent-heh indefinites/ezafeh, plurals,
+colloquial -هات, verbal/nominal prefixes; Arabic kaf/yeh/alef maqsura; hamza
+carriers; trailing ezafeh kasreh), prevents cross-entry index collisions, fixes
+BiDi/RTL directionality, styles register tags as pills, and emits Apple
+Dictionary Development Kit XML plus Dark-Mode-ready CSS and plist metadata.
 """
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ import unicodedata
 from collections import defaultdict
 from pathlib import Path
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 
 XML_HEADER = (
     '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -30,13 +31,20 @@ XML_HEADER = (
 XML_FOOTER = "</d:dictionary>\n"
 
 ZWNJ = "\u200c"
+KASREH = "\u0650"
+INVISIBLE_RE = re.compile(r"[\u200b\u200d\u200e\u200f\u00ad\ufeff\u202a-\u202e\u2066-\u2069\u0640]")
 PERSIAN_TO_ARABIC = str.maketrans({"ی": "ي", "ک": "ك"})
 DISPLAY_TRANSLATION = str.maketrans({
     "ي": "ی",
     "ى": "ی",
+    "ے": "ی",
     "ك": "ک",
     "ۀ": "ه",
     "ة": "ه",
+    "ە": "ه",
+    "ہ": "ه",
+    "ۂ": "ه",
+    "ۃ": "ه",
     "إ": "ا",
     "أ": "ا",
     "ٱ": "ا",
@@ -45,7 +53,18 @@ META_HEADWORDS = frozenset({
     "درباره این فرهنگ لغت",
     "مشاهده کلمات مرتبط",
 })
-ZWNJ_PLURAL_SUFFIXES = ("هایی", "هایم", "هایت", "هایش", "های", "ها")
+PLURAL_SUFFIXES = ("هایی", "هایم", "هایت", "هایش", "های", "هات", "ها")
+COLLOQUIAL_HEH_SUFFIXES = ("ای", "ی", "ام", "ات", "اش")
+VERB_PREFIXES = ("نمی", "می")
+COMMON_PREFIXES = ("بی", "هم", "نا", "غیر", "نیم", "ضد", "پیش", "پس")
+# Aligned with Qalam's MI_EXCEPTIONS (minus real verb می+زنم).
+MI_EXCEPTIONS = frozenset({
+    "میان", "میز", "میزان", "میلی", "میلیون", "میلیارد", "مینا", "میرا", "میراث",
+    "میوه", "میکا", "میکرب", "میکروسکوپ", "میگو", "میدان", "میل", "میله", "میم",
+    "مینی", "میهن", "میخ", "میر", "میزبان", "میکرو", "میانگین", "میانسال",
+    "نمیان", "میادین", "میامی",
+})
+NO_KASREH_ENDINGS = ("ه", "ا", "و", "ی", "ۀ", "ٔ", "ً", "ٌ", "ٍ", "ى", "ة")
 TAG_PREFIX_RE = re.compile(r"^\[([^\]]+)\]\s*(.*)$", re.S)
 PERSIAN_RUN_RE = re.compile(
     r"[\u0600-\u06ff\u200c\u200d]+(?:[\s\-]+[\u0600-\u06ff\u200c\u200d]+)*"
@@ -162,10 +181,22 @@ def xml_clean(text: str) -> str:
     return VALID_XML_CHAR_RE.sub("", text)
 
 
+def clean_zwnj(text: str) -> str:
+    """Remove invisible junk and malformed ZWNJ (edges, doubles, beside spaces)."""
+    text = xml_clean(text)
+    text = INVISIBLE_RE.sub("", text)
+    text = re.sub(r"\u200c+", ZWNJ, text)
+    text = re.sub(r"\s*\u200c\s*", ZWNJ, text)
+    text = re.sub(r"\s+", " ", text).strip(" \t\r\n" + ZWNJ)
+    # Normalize rare Kurdish/Urdu compatibility letters in displayed/indexed Persian forms.
+    text = text.translate(str.maketrans({"ے": "ی", "ە": "ه", "ہ": "ه", "ۂ": "ه", "ۃ": "ه"}))
+    return text
+
+
 def fold_key(text: str) -> str:
     """Fold Persian/Arabic variants, ZWNJ, and combining marks for comparison."""
-    text = unicodedata.normalize("NFKC", text).translate(DISPLAY_TRANSLATION)
-    text = text.replace(ZWNJ, "").replace("\u200d", "").replace("\u0640", "")
+    text = unicodedata.normalize("NFKC", clean_zwnj(text)).translate(DISPLAY_TRANSLATION)
+    text = text.replace(ZWNJ, "")
     text = "".join(ch for ch in text if unicodedata.category(ch) != "Mn")
     return re.sub(r"\s+", " ", text).strip()
 
@@ -205,7 +236,6 @@ def render_mixed_text(text: str) -> str:
         if start > pos:
             out.append(html.escape(text[pos:start], quote=False))
         run = match.group(0)
-        # Only wrap runs that actually contain Persian/Arabic letters.
         if re.search(r"[\u0621-\u064a\u0671-\u06d5]", run):
             out.append(
                 f'<span class="fa" dir="rtl" lang="fa">{html.escape(run, quote=False)}</span>'
@@ -233,34 +263,152 @@ def render_definition_li(text: str) -> str:
     return f"<li>{render_mixed_text(text)}</li>"
 
 
-def headword_lookup_variants(word: str) -> set[str]:
+def hamza_variants(word: str) -> set[str]:
+    """Generate realistic Persian/Arabic hamza-carrier spellings (e.g. مسئله / مسأله / مسألة)."""
+    out: set[str] = set()
+    if any(ch in word for ch in "ئأإٱؤ"):
+        if "ئ" in word:
+            out.add(word.replace("ئ", "أ"))
+            out.add(word.replace("ئ", "ا"))
+            out.add(word.replace("ئ", "ی"))
+        if "أ" in word:
+            out.add(word.replace("أ", "ئ"))
+            out.add(word.replace("أ", "ا"))
+        if "إ" in word:
+            out.add(word.replace("إ", "ا"))
+        if "ٱ" in word:
+            out.add(word.replace("ٱ", "ا"))
+        if "ؤ" in word:
+            out.add(word.replace("ؤ", "و"))
+            out.add(word.replace("ؤ", "ئ"))
+        # Arabic teh marbuta variant for hamzated loanwords (e.g. مسأله -> مسألة).
+        for base in list(out) + [word]:
+            if base.endswith("ه"):
+                out.add(base[:-1] + "ة")
+    return out
+
+
+def spacing_variants_for_prefix(word: str, canonical_stems: set[str]) -> set[str]:
+    """Emit glued, ZWNJ, and space forms for verified Persian prefixes."""
+    out: set[str] = set()
+    if " " in word or ZWNJ in word or len(word) < 4:
+        return out
+    plain = fold_key(word)
+    if plain in MI_EXCEPTIONS:
+        return out
+    for prefix in VERB_PREFIXES:
+        if word.startswith(prefix) and len(word) > len(prefix) + 1:
+            rest = word[len(prefix):]
+            out.add(f"{prefix}{ZWNJ}{rest}")
+            out.add(f"{prefix} {rest}")
+            return out
+    for prefix in COMMON_PREFIXES:
+        if word.startswith(prefix) and len(word) >= len(prefix) + 3:
+            rest = word[len(prefix):]
+            if fold_key(rest) in canonical_stems:
+                out.add(f"{prefix}{ZWNJ}{rest}")
+                out.add(f"{prefix} {rest}")
+                return out
+    return out
+
+
+def spacing_variants_for_plural(word: str, canonical_stems: set[str]) -> set[str]:
+    """Emit glued, ZWNJ, and space forms for plural/possessive words with real stems."""
+    out: set[str] = set()
+    if " " in word:
+        return out
+    compact = word.replace(ZWNJ, "")
+    for suffix in PLURAL_SUFFIXES:
+        if compact.endswith(suffix):
+            stem = compact[: -len(suffix)]
+            if len(stem) >= 2 and fold_key(stem) in canonical_stems:
+                out.add(stem + suffix)
+                out.add(f"{stem}{ZWNJ}{suffix}")
+                out.add(f"{stem} {suffix}")
+                if suffix == "ها":
+                    # Add colloquial plural possessive -هات (matches Qalam's PLURAL_SUFFIXES).
+                    out.add(f"{stem}هات")
+                    out.add(f"{stem}{ZWNJ}هات")
+                    out.add(f"{stem} هات")
+                break
+    return out
+
+
+def headword_lookup_variants(
+    word: str,
+    canonical_stems: set[str],
+    is_plural_entry: bool = False,
+) -> set[str]:
     """Generate literal macOS Look Up variants for a canonical headword."""
-    variants = {word, fold_key(word)}
+    variants: set[str] = {word, fold_key(word)}
     if ZWNJ in word:
         variants.add(word.replace(ZWNJ, " "))
         variants.add(word.replace(ZWNJ, ""))
-    arabic = word.translate(PERSIAN_TO_ARABIC)
-    variants.add(arabic)
-    if ZWNJ in arabic:
-        variants.add(arabic.replace(ZWNJ, " "))
-        variants.add(arabic.replace(ZWNJ, ""))
+    # Arabic kaf/yeh + final alef maqsura.
+    for base in list(variants):
+        arabic = base.translate(PERSIAN_TO_ARABIC)
+        variants.add(arabic)
+        if base.endswith("ی"):
+            variants.add(base[:-1] + "ى")
+    # Silent-heh ezafeh, hamza above, and ZWNJ/space indefinite forms (خانه‌ای / خانه ای / خانۀ / خانهٔ / خانه‌ی / خانه ی).
     if word.endswith("ه"):
         variants.add(word[:-1] + "ۀ")
         variants.add(word + "ٔ")
-    if word.endswith("ی"):
-        variants.add(word[:-1] + "ى")
-    return {xml_clean(v).strip() for v in variants if v.strip()}
+        variants.add(f"{word}{ZWNJ}ای")
+        variants.add(f"{word} ای")
+        variants.add(f"{word}{ZWNJ}ی")
+        variants.add(f"{word} ی")
+        variants.add(f"{word}{ZWNJ}ام")
+        variants.add(f"{word}{ZWNJ}ات")
+        variants.add(f"{word}{ZWNJ}اش")
+        if " " not in word:
+            variants.add(f"{word}{ZWNJ}هات")
+            variants.add(f"{word}هات")
+            variants.add(f"{word} هات")
+    # Trailing ezafeh kasreh (e.g. کتابِ, دلِ, خوبِ, بیلِ) for consonant-final single words.
+    if " " not in word and not word.endswith(NO_KASREH_ENDINGS):
+        variants.add(word + KASREH)
+    # Hamza carrier variants (مسئله <-> مسأله <-> مسألة, هیئت <-> هیأت, سؤال <-> سوال <-> سئوال).
+    variants.update(hamza_variants(word))
+    # Prefix & plural spacing triads (glued + ZWNJ + space).
+    variants.update(spacing_variants_for_prefix(word, canonical_stems))
+    variants.update(spacing_variants_for_plural(word, canonical_stems))
+    # If this entry itself is a plural like کتاب‌ها / آنها / چیزها, ensure هات/ها spacing variants.
+    if is_plural_entry and word.endswith("ها"):
+        stem = word[:-2].rstrip(ZWNJ)
+        if len(stem) >= 2:
+            variants.add(f"{stem}{ZWNJ}ها")
+            variants.add(f"{stem} ها")
+            variants.add(f"{stem}ها")
+            variants.add(f"{stem}{ZWNJ}هات")
+            variants.add(f"{stem}هات")
+            variants.add(f"{stem} هات")
+    return {clean_zwnj(v) for v in variants if v and clean_zwnj(v)}
 
 
 def alias_lookup_variants(alias: str, stem: str) -> set[str]:
-    """Add literal ZWNJ forms for plural aliases so macOS Look Up matches them."""
+    """Emit glued, ZWNJ, and space variants for inflection aliases."""
     variants = {alias}
     if " " not in stem and " " not in alias:
-        for suffix in ZWNJ_PLURAL_SUFFIXES:
+        for suffix in PLURAL_SUFFIXES:
             if alias == stem + suffix:
                 variants.add(f"{stem}{ZWNJ}{suffix}")
+                variants.add(f"{stem} {suffix}")
+                if suffix == "ها":
+                    variants.add(f"{stem}هات")
+                    variants.add(f"{stem}{ZWNJ}هات")
+                    variants.add(f"{stem} هات")
                 break
-    return {xml_clean(v).strip() for v in variants if v.strip()}
+        if stem.endswith("ه"):
+            for suffix in COLLOQUIAL_HEH_SUFFIXES:
+                if alias == stem + suffix:
+                    variants.add(f"{stem}{ZWNJ}{suffix}")
+                    variants.add(f"{stem} {suffix}")
+                    break
+    elif stem.endswith("ه") and alias in (f"{stem} ای", f"{stem} ی"):
+        suffix = alias.split(" ", 1)[1]
+        variants.add(f"{stem}{ZWNJ}{suffix}")
+    return {clean_zwnj(v) for v in variants if v and clean_zwnj(v)}
 
 
 def load_shards(shard_dir: Path) -> dict[str, dict]:
@@ -271,32 +419,82 @@ def load_shards(shard_dir: Path) -> dict[str, dict]:
     return merged
 
 
+def _merge_entry_into(dst: dict, src: dict) -> None:
+    """Merge two entries that collapse to the same cleaned headword."""
+    dst_pos = set(dst.get("pos", []))
+    dst_pos.update(src.get("pos", []))
+    dst["pos"] = sorted(dst_pos)
+    dst_sources = dst.setdefault("sources", {})
+    for sname, defs in src.get("sources", {}).items():
+        bucket = dst_sources.setdefault(sname, [])
+        existing = {d.casefold() for d in bucket}
+        for d in defs:
+            if d.casefold() not in existing:
+                bucket.append(d)
+                existing.add(d.casefold())
+
+
 def build(entries_dir: Path, index_dir: Path, out: Path, version: str = VERSION) -> dict:
     entries = load_shards(entries_dir)
     index = load_shards(index_dir)
 
-    # Filter out leaked meta/navigation entries before indexing.
+    # Filter leaked meta/navigation entries and sanitize bad ZWNJ in headwords.
     filtered_entries: dict[str, dict] = {}
+    key_remap: dict[str, str] = {}
+    word_to_key: dict[str, str] = {}
     dropped_meta = 0
-    for key, entry in entries.items():
-        word = xml_clean(entry["word"]).strip()
+    zwnj_cleaned_titles = 0
+
+    for key, raw_entry in sorted(entries.items()):
+        orig_word = raw_entry["word"]
+        word = clean_zwnj(orig_word)
+        if not word:
+            dropped_meta += 1
+            continue
+        if word != orig_word:
+            zwnj_cleaned_titles += 1
         if word in META_HEADWORDS or fold_key(word) in {fold_key(m) for m in META_HEADWORDS}:
             dropped_meta += 1
             continue
+        # If cleaning bad ZWNJ collides with an existing exact headword (e.g. آب‌ انبار -> آب‌انبار), merge it.
+        if word in word_to_key:
+            target_key = word_to_key[word]
+            _merge_entry_into(filtered_entries[target_key], raw_entry)
+            key_remap[key] = target_key
+            continue
+        entry = {
+            "word": word,
+            "pos": list(raw_entry.get("pos", [])),
+            "sources": {k: list(v) for k, v in raw_entry.get("sources", {}).items()},
+        }
         filtered_entries[key] = entry
+        word_to_key[word] = key
+        key_remap[key] = key
 
-    # Reverse index: target merge-key -> set of searchable lookup strings
+    canonical_stems = {
+        fold_key(entry["word"])
+        for entry in filtered_entries.values()
+        if " " not in entry["word"] and len(fold_key(entry["word"])) >= 2
+    }
+
+    # Reverse index: target key -> set of searchable lookup strings
     aliases_for: dict[str, set[str]] = defaultdict(set)
     for term, target in index.items():
-        if target in filtered_entries:
-            aliases_for[target].add(xml_clean(term).strip())
+        mapped = key_remap.get(target)
+        if mapped and mapped in filtered_entries:
+            cleaned_term = clean_zwnj(term)
+            if cleaned_term:
+                aliases_for[mapped].add(cleaned_term)
 
-    # Reserve exact literal canonical headwords so aliases never hijack them.
+    # Reserve exact canonical headwords and their exact folded keys so aliases never hijack them.
     canonical_literals: dict[str, str] = {}
     for key, entry in filtered_entries.items():
-        canonical_literals[entry["word"]] = key
-        canonical_literals[fold_key(entry["word"])] = key
+        canonical_literals.setdefault(entry["word"], key)
+    for key, entry in filtered_entries.items():
+        canonical_literals.setdefault(fold_key(entry["word"]), key)
 
+    # Track every emitted d:index globally to guarantee ZERO duplicate collisions across entries.
+    emitted_d_values: set[str] = set()
     out.mkdir(parents=True, exist_ok=True)
     xml_path = out / "Morads-Dictionary.xml"
     total_d_values = 0
@@ -307,11 +505,10 @@ def build(entries_dir: Path, index_dir: Path, out: Path, version: str = VERSION)
     with xml_path.open("w", encoding="utf-8", newline="\n") as f:
         f.write(XML_HEADER)
         for key, entry in sorted(filtered_entries.items()):
-            word = xml_clean(entry["word"]).strip()
+            word = entry["word"]
             pos = entry.get("pos", [])
             sources = entry.get("sources", {})
 
-            # Clean glosses before emitting so empty entries are never written.
             rendered_sources: list[tuple[str, list[str]]] = []
             for source in ("Wiktionary", "Editorial", "HMT", "Dehkhoda-Lexicon"):
                 raw_defs = sources.get(source)
@@ -337,30 +534,37 @@ def build(entries_dir: Path, index_dir: Path, out: Path, version: str = VERSION)
 
             entries_written += 1
             stem = fold_key(word)
-            d_values: set[str] = set()
+            is_plural_entry = word.endswith("ها") and len(word.rstrip(ZWNJ)) >= 4 and fold_key(word[:-2]) in canonical_stems
+            candidates: set[str] = {word}
 
-            # Literal canonical headword + macOS Look Up variants (ZWNJ, Arabic, ezafeh).
-            for variant in headword_lookup_variants(word):
+            for variant in headword_lookup_variants(word, canonical_stems, is_plural_entry=is_plural_entry):
                 owner = canonical_literals.get(variant)
                 if owner is None or owner == key:
-                    d_values.add(variant)
-            d_values.add(word)
+                    candidates.add(variant)
 
-            # All web index aliases + ZWNJ plural forms.
             for alias in aliases_for.get(key, set()):
                 for variant in alias_lookup_variants(alias, stem):
                     owner = canonical_literals.get(variant)
                     if owner is None or owner == key:
-                        d_values.add(variant)
+                        candidates.add(variant)
+
+            # Guarantee zero cross-entry duplicate d:index values.
+            final_d_values: list[str] = []
+            if word not in emitted_d_values:
+                final_d_values.append(word)
+                emitted_d_values.add(word)
+            for val in sorted(candidates):
+                if val == word or val in emitted_d_values:
+                    continue
+                owner = canonical_literals.get(val)
+                if owner is not None and owner != key:
+                    continue
+                final_d_values.append(val)
+                emitted_d_values.add(val)
 
             eword = html.escape(word, quote=True)
             f.write(f'<d:entry id="pde_{entries_written:06d}" d:title="{eword}">')
-            # Emit primary headword index first, then sorted remaining variants.
-            f.write(f'<d:index d:value="{eword}"/>')
-            total_d_values += 1
-            for val in sorted(d_values):
-                if val == word:
-                    continue
+            for val in final_d_values:
                 f.write(f'<d:index d:value="{html.escape(val, quote=True)}"/>')
                 total_d_values += 1
 
@@ -395,6 +599,7 @@ def build(entries_dir: Path, index_dir: Path, out: Path, version: str = VERSION)
     stats = {
         "entries": entries_written,
         "dropped_meta_entries": dropped_meta,
+        "zwnj_cleaned_titles": zwnj_cleaned_titles,
         "lookup_terms_from_web": len(index),
         "indexed_d_values": total_d_values,
         "cleaned_hmt_glosses": cleaned_hmt,

@@ -136,6 +136,61 @@ class DictionaryTests(unittest.TestCase):
             self.assertIn("direction: ltr;", css)
             self.assertIn("direction: rtl;", css)
 
+    def test_export_apple_nim_faseleh_hamza_kasreh_and_zero_dups(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            entries_dir = root / "entries"
+            index_dir = root / "index"
+            entries_dir.mkdir()
+            index_dir.mkdir()
+            entries = {
+                "کتاب": {"word": "کتاب", "pos": ["noun"], "sources": {"Wiktionary": ["book"]}},
+                "خانه": {"word": "خانه", "pos": ["noun"], "sources": {"Wiktionary": ["house"]}},
+                "آن": {"word": "آن", "pos": ["pron"], "sources": {"Wiktionary": ["that"]}},
+                "آنها": {"word": "آنها", "pos": ["pron"], "sources": {"Wiktionary": ["they"]}},
+                "وطن": {"word": "وطن", "pos": ["noun"], "sources": {"Wiktionary": ["homeland"]}},
+                "هموطن": {"word": "هموطن", "pos": ["noun"], "sources": {"Wiktionary": ["compatriot"]}},
+                "مسئله": {"word": "مسئله", "pos": ["noun"], "sources": {"Wiktionary": ["problem"]}},
+                "هیئت": {"word": "هیئت", "pos": ["noun"], "sources": {"Wiktionary": ["board"]}},
+                "آبانبار": {"word": "آب‌انبار", "pos": ["noun"], "sources": {"Wiktionary": ["cistern"]}},
+                "آب‌ انبار": {"word": "آب‌ انبار", "pos": ["noun"], "sources": {"HMT": ["water tank"]}},
+                "جمعالجمع": {"word": "جمع‌‌الجمع", "pos": ["noun"], "sources": {"HMT": ["double plural"]}},
+                "رگه": {"word": "رگه‌", "pos": ["noun"], "sources": {"HMT": ["vein"]}},
+            }
+            index = {k: k for k in entries}
+            index["کتابها"] = "کتاب"
+            index["خانه ای"] = "خانه"
+            index["خانه ی"] = "خانه"
+            (entries_dir / "0600.json").write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
+            (index_dir / "0600.json").write_text(json.dumps(index, ensure_ascii=False), encoding="utf-8")
+
+            stats = build_apple(entries_dir, index_dir, root / "out", version="1.4.1")
+            # آب‌ انبار collapses cleanly into آب‌انبار
+            self.assertEqual(stats["entries"], 11)
+            xml = (root / "out/Morads-Dictionary.xml").read_text(encoding="utf-8")
+            ET.parse(root / "out/Morads-Dictionary.xml")
+            # Bad ZWNJ cleaned in titles and index values (no trailing/leading/double/space-adjacent ZWNJ)
+            import re
+            d_vals = re.findall(r'<d:index d:value="([^"]*)"/>', xml)
+            titles = re.findall(r'<d:entry id="[^"]+" d:title="([^"]*)">', xml)
+            for val in titles + d_vals:
+                self.assertFalse(
+                    val.startswith("\u200c") or val.endswith("\u200c") or "\u200c\u200c" in val or " \u200c" in val or "\u200c " in val,
+                    f"Bad ZWNJ in {val!r}",
+                )
+            # Every critical nim-faseleh, hamza, colloquial -هات, prefix, and kasreh variant exists
+            for expected in (
+                "خانه‌ای", "خانه ای", "خانه‌ی", "خانه ی", "خانۀ", "خانهٔ",
+                "کتاب‌هات", "کتابهات", "کتاب هات", "کتابِ",
+                "آن‌ها", "آنها", "آن ها",
+                "هم‌وطن", "هموطن", "هم وطن",
+                "مسئله", "مسأله", "مسألة", "هیئت", "هیأت",
+                "جمع‌الجمع", "رگه",
+            ):
+                self.assertIn(f'd:value="{expected}"', xml, f"Missing index: {expected!r}")
+            # Zero duplicate d:index values across entries
+            self.assertEqual(len(d_vals), len(set(d_vals)))
+
 
 if __name__ == "__main__":
     unittest.main()

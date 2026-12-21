@@ -28,7 +28,7 @@ echo 'Generating Apple Dictionary XML from the published web shards...'
 python3 export_apple.py \
   --entries "$BUILD/webdata/data/entries" \
   --index "$BUILD/webdata/data/index" \
-  --out "$BUILD/ddksrc" --version "${VERSION:-1.4.0}"
+  --out "$BUILD/ddksrc" --version "${VERSION:-1.4.1}"
 
 xmllint --noout "$BUILD/ddksrc/Morads-Dictionary.xml"
 plutil -lint "$BUILD/ddksrc/Morads.plist"

@@ -30,13 +30,19 @@ REGISTER_LABELS = frozenset({
 DISPLAY_TRANSLATION = str.maketrans({
     "ي": "ی",
     "ى": "ی",
+    "ے": "ی",
     "ك": "ک",
     "ۀ": "ه",
     "ة": "ه",
+    "ە": "ه",
+    "ہ": "ه",
+    "ۂ": "ه",
+    "ۃ": "ه",
     "إ": "ا",
     "أ": "ا",
     "ٱ": "ا",
 })
+INVISIBLE_RE = re.compile(r"[\u200b\u200d\u200e\u200f\u00ad\ufeff\u202a-\u202e\u2066-\u2069\u0640]")
 PERSIAN_TO_ARABIC = str.maketrans({"ی": "ي", "ک": "ك"})
 NAVIGATION_TEXT = (
     "درباره این فرهنگ لغت",
@@ -58,8 +64,10 @@ class LexiconEntry:
 
 def raw_word(text: str) -> str:
     text = html.unescape(unicodedata.normalize("NFKC", text))
-    text = text.replace(TATWEEL, "").replace(ZWJ, "")
-    return re.sub(r"\s+", " ", text).strip()
+    text = INVISIBLE_RE.sub("", text)
+    text = re.sub(r"\u200c+", ZWNJ, text)
+    text = re.sub(r"\s*\u200c\s*", ZWNJ, text)
+    return re.sub(r"\s+", " ", text).strip(" \t\r\n" + ZWNJ)
 
 
 def normalize_word(text: str) -> str:
@@ -266,8 +274,10 @@ def generated_aliases(entry: LexiconEntry) -> set[str]:
             for suffix in ("ام", "ات", "اش"):
                 aliases.add(stem + suffix)
         if not stem.endswith(("ا", "و")):
-            # The plural carries its own indefinite: کتابهایی. Not added for vowel-final stems.
+            # The plural carries its own indefinite: کتابهایی, plus colloquial -هات.
             aliases.add(stem + "هایی")
+            aliases.add(stem + "هات")
+            aliases.add(stem + " هات")
             for possessive in ("م", "ت", "ش"):
                 # Only the singular possessives. کتابهایمان and its siblings are six more
                 # labels per entry for forms a reader almost never types; they cost far
