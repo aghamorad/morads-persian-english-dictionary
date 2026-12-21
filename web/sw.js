@@ -1,5 +1,5 @@
 /* Network-first for freshness; full offline pack is explicitly downloaded in the UI. */
-const CACHE = "morad-persian-dictionary-v3";
+const CACHE = "morad-persian-dictionary-v4";
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache =>
     cache.addAll(["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./data/manifest.json"])

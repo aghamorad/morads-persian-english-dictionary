@@ -3,9 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#19362f">
   <meta name="description" content="A freely accessible Persian–English dictionary with literary, colloquial and idiomatic meanings.">
   <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./cover.png">
   <link rel="icon" href="./cover.png" type="image/png">
   <title>Morad's Persian–English Dictionary</title>
   <style>
@@ -23,8 +25,8 @@
     .search{display:flex;gap:8px;align-items:center;position:relative;flex-shrink:0}
     input{width:100%;min-width:0;border:1.5px solid #9eafa5;background:var(--card);padding:12px 16px;border-radius:12px;font:20px/1.5 Tahoma,"Noto Naskh Arabic",sans-serif;color:inherit;outline:2px solid transparent;min-height:48px}
     input:focus,button:focus-visible{border-color:var(--accent);outline:2px solid var(--accent);outline-offset:2px}
-    button{cursor:pointer;font:600 13px ui-sans-serif,sans-serif;border:1px solid #cbd1c8;background:var(--card);color:#264b42;padding:11px 14px;border-radius:10px;min-height:44px;touch-action:manipulation}
-    button:active{transform:scale(.98)}
+    button{cursor:pointer;font:600 13px ui-sans-serif,sans-serif;border:1px solid #cbd1c8;background:var(--card);color:#264b42;padding:11px 14px;border-radius:10px;min-height:48px;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+    button:active{transform:scale(.97)}
     button:disabled{opacity:.45;cursor:default}
     .offline{white-space:nowrap}
     #status{margin:10px 0 10px;color:var(--muted);font-size:12px;min-height:18px;flex-shrink:0}
@@ -52,7 +54,7 @@
     .desktop-footer a{margin-right:12px}
     .bottom-nav{display:none}
     @media(max-width:640px){
-      html,body{height:100dvh;overflow:hidden}
+      html,body{height:100dvh;overflow:hidden;overscroll-behavior:none}
       header{padding:10px 16px}
       .meta{display:none}
       main{padding:12px 14px 8px;overflow:hidden}
@@ -60,10 +62,11 @@
       .entry{padding:14px 15px;overflow:hidden}
       .entry h2{font-size:24px}
       li{font-size:14px;line-height:1.55;padding-bottom:6px}
-      .bottom-nav{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:8px 12px max(8px,env(safe-area-inset-bottom));background:var(--dock);border-top:1px solid var(--line);flex-shrink:0}
-      .bottom-nav button{border:none;background:transparent;color:var(--muted);border-radius:999px;font-size:13px;font-weight:600;min-height:46px;padding:6px 8px}
+      .bottom-nav{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:6px 12px max(8px,env(safe-area-inset-bottom));background:var(--dock);border-top:1px solid var(--line);flex-shrink:0}
+      .bottom-nav button{border:none;background:transparent;color:var(--muted);border-radius:14px;font-size:12px;font-weight:600;min-height:52px;padding:6px 8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
       .bottom-nav button.active{background:var(--accent);color:#fff}
     }
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important}}
     @media(min-width:641px){
       #paneOffline,#paneAbout{display:none!important}
       #paneSearch{display:flex!important}
@@ -89,7 +92,7 @@
       <p class="sub">Literary vocabulary, everyday Persian, idioms, slang and alternative spellings. Search in Persian on any modern browser.</p>
     </div>
     <div class="search">
-      <input id="query" type="search" dir="rtl" lang="fa" spellcheck="false" autocomplete="off" placeholder="واژه یا اصطلاح را بنویسید…" aria-label="Persian word or expression">
+      <input id="query" type="search" inputmode="search" enterkeyhint="search" dir="rtl" lang="fa" spellcheck="false" autocomplete="off" placeholder="واژه یا اصطلاح را بنویسید…" aria-label="Persian word or expression">
       <button class="offline" id="offlineDesktop" type="button">Save offline</button>
     </div>
     <div id="status" role="status" aria-live="polite">Loading dictionary information…</div>
@@ -121,16 +124,16 @@
   </footer>
 </main>
 <nav class="bottom-nav" aria-label="Dictionary sections">
-  <button id="navSearch" class="active" type="button">Search</button>
-  <button id="navOffline" type="button">Offline</button>
-  <button id="navAbout" type="button">About</button>
+  <button id="navSearch" class="active" aria-current="page" type="button"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg><span>Search</span></button>
+  <button id="navOffline" type="button"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>Offline</span></button>
+  <button id="navAbout" type="button"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg><span>About</span></button>
 </nav>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const query = $("query"), results = $("results"), status = $("status");
 const offlineBtns = [$("offlineDesktop"), $("offlineMobile")];
-const STORE = "morad-persian-dictionary-v3";
+const STORE = "morad-persian-dictionary-v4";
 const loaded = new Map();
 const MOBILE_MQ = window.matchMedia("(max-width: 640px)");
 let manifest, serial = 0, debounce;
@@ -141,7 +144,9 @@ function setTab(tab) {
   ["Search", "Offline", "About"].forEach(name => {
     const active = name.toLowerCase() === tab;
     $("pane" + name).classList.toggle("hidden", !active);
-    $("nav" + name).classList.toggle("active", active);
+    const btn = $("nav" + name);
+    btn.classList.toggle("active", active);
+    if (active) btn.setAttribute("aria-current", "page"); else btn.removeAttribute("aria-current");
   });
 }
 $("navSearch").addEventListener("click", () => setTab("search"));
