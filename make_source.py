@@ -42,6 +42,7 @@ NAVIGATION_TEXT = (
     "درباره این فرهنگ لغت",
     "مشاهده کلمات مرتبط",
 )
+META_HEADWORDS = frozenset(NAVIGATION_TEXT)
 
 
 @dataclass
@@ -186,6 +187,10 @@ def load_kaikki(path: Path, entries: dict[str, LexiconEntry]) -> None:
 
 
 def load_dehkhoda(path: Path, entries: dict[str, LexiconEntry]) -> None:
+    meta_note_re = re.compile(
+        r"\s*\((?:incorrect synonym|translation error|note:)[^)]*\)",
+        re.I,
+    )
     for record in json.loads(path.read_text(encoding="utf-8")):
         for line in record.get("output", "").splitlines():
             if ":" not in line:
@@ -193,7 +198,13 @@ def load_dehkhoda(path: Path, entries: dict[str, LexiconEntry]) -> None:
             word, definition = line.split(":", 1)
             entry = get_entry(entries, word, "Dehkhoda-Lexicon")
             if entry is not None:
-                add_definition(entry, "Dehkhoda-Lexicon", definition)
+                cleaned = meta_note_re.sub("", definition)
+                add_definition(entry, "Dehkhoda-Lexicon", cleaned)
+
+
+def _fold_echo_key(text: str) -> str:
+    text = normalize_word(text).replace(ZWNJ, "")
+    return "".join(ch for ch in text if unicodedata.category(ch) != "Mn")
 
 
 def hmt_plain_text(body: str, headword: str) -> str:
@@ -203,9 +214,16 @@ def hmt_plain_text(body: str, headword: str) -> str:
     text = clean_definition(body)
     for phrase in NAVIGATION_TEXT:
         text = text.replace(phrase, " ")
+    text = text.replace("never&eless", "nevertheless")
     text = clean_definition(text)
-    if text.startswith(headword):
-        text = clean_definition(text[len(headword):])
+    parts = text.split(" ", 1)
+    if (
+        len(parts) == 2
+        and re.search(r"[\u0600-\u06ff]", parts[0])
+        and _fold_echo_key(parts[0]) == _fold_echo_key(headword)
+    ):
+        text = clean_definition(parts[1])
+    text = re.sub(r"\s+([,.;:!?])", r"\1", text)
     if not re.search(r"[A-Za-z]", text):
         return ""
     return text[:1600].rstrip(" ,;/")
@@ -218,6 +236,8 @@ def load_hmt(path: Path, entries: dict[str, LexiconEntry]) -> None:
             continue
         source_title = html.unescape(match.group(1)).strip()
         if source_title.startswith("@"):
+            continue
+        if normalize_word(source_title) in META_HEADWORDS:
             continue
         entry = get_entry(entries, source_title, "HMT")
         if entry is None:

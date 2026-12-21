@@ -1,14 +1,16 @@
-"""Small offline regression tests for lexical quality and browser export."""
+"""Offline regression tests for lexical quality, browser export, and Apple Dictionary export."""
 
 import json
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from export_apple import build as build_apple, clean_gloss, render_definition_li
 from export_web import export_site, shard_name
 from make_source import (
-    add_definition, get_entry, kindle_entry, load_editorial, load_kaikki,
-    merge_key,
+    add_definition, get_entry, hmt_plain_text, kindle_entry, load_editorial,
+    load_kaikki, merge_key,
 )
 
 
@@ -72,6 +74,67 @@ class DictionaryTests(unittest.TestCase):
         markup = kindle_entry(1, entry, [])
         self.assertNotIn("<script>", markup)
         self.assertIn("&lt;script&gt;", markup)
+
+    def test_hmt_cleaning_echo_punct_and_corruption(self):
+        cleaned = hmt_plain_text("ابدا nowise , nothing , never&eless", "ابداً")
+        self.assertEqual(cleaned, "nowise, nothing, nevertheless")
+        gloss, changed = clean_gloss("Dehkhoda-Lexicon", "retribution / revenge (incorrect synonym, should be خسارت)", "تقاص")
+        self.assertTrue(changed)
+        self.assertEqual(gloss, "retribution; revenge")
+
+    def test_render_definition_li_tags_and_bidi_span(self):
+        li = render_definition_li("[archaic, literary] present stem form of آمدن (âmadan)")
+        self.assertIn('<span class="tag">archaic</span>', li)
+        self.assertIn('<span class="tag">literary</span>', li)
+        self.assertIn('<span class="fa" dir="rtl" lang="fa">آمدن</span>', li)
+
+    def test_export_apple_bidi_dark_mode_meta_drop_and_literal_indexes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            entries_dir = root / "entries"
+            index_dir = root / "index"
+            entries_dir.mkdir()
+            index_dir.mkdir()
+            entries = {
+                "کتاب": {"word": "کتاب", "pos": ["noun"], "sources": {"Wiktionary": ["[formal] book"], "HMT": ["volume , tome"]}},
+                "خانه": {"word": "خانه", "pos": ["noun"], "sources": {"HMT": ["house"]}},
+                "ابدا": {"word": "ابداً", "pos": ["adv"], "sources": {"HMT": ["ابدا never&eless , never"]}},
+                "درباره این فرهنگ لغت": {"word": "درباره این فرهنگ لغت", "pos": [], "sources": {"HMT": ["About this Glossary"]}},
+            }
+            index = {
+                "کتاب": "کتاب",
+                "کتابها": "کتاب",
+                "کتابهایی": "کتاب",
+                "خانه": "خانه",
+                "خانه ای": "خانه",
+                "ابدا": "ابدا",
+                "درباره این فرهنگ لغت": "درباره این فرهنگ لغت",
+            }
+            (entries_dir / "0600.json").write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
+            (index_dir / "0600.json").write_text(json.dumps(index, ensure_ascii=False), encoding="utf-8")
+
+            stats = build_apple(entries_dir, index_dir, root / "out", version="1.4.0")
+            self.assertEqual(stats["entries"], 3)
+            self.assertEqual(stats["dropped_meta_entries"], 1)
+
+            xml = (root / "out/Morads-Dictionary.xml").read_text(encoding="utf-8")
+            ET.parse(root / "out/Morads-Dictionary.xml")
+            # Meta entry must be absent
+            self.assertNotIn("درباره این فرهنگ لغت", xml)
+            # HMT cleaning must apply
+            self.assertIn("volume, tome", xml)
+            self.assertIn("nevertheless, never", xml)
+            self.assertNotIn("never&amp;eless", xml)
+            # Register tag pill
+            self.assertIn('<span class="tag">formal</span>', xml)
+            # Literal macOS Look Up indexes for ZWNJ, Arabic kaf/yeh, ezafeh, and tanwin
+            for expected in ("کتاب", "كتاب", "کتابها", "کتاب‌ها", "کتابهایی", "کتاب‌هایی", "خانه ای", "خانۀ", "خانهٔ", "ابداً", "ابدا"):
+                self.assertIn(f'd:value="{expected}"', xml)
+
+            css = (root / "out/Morads.css").read_text(encoding="utf-8")
+            self.assertIn("prefers-color-scheme: dark", css)
+            self.assertIn("direction: ltr;", css)
+            self.assertIn("direction: rtl;", css)
 
 
 if __name__ == "__main__":

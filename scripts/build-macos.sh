@@ -28,7 +28,7 @@ echo 'Generating Apple Dictionary XML from the published web shards...'
 python3 export_apple.py \
   --entries "$BUILD/webdata/data/entries" \
   --index "$BUILD/webdata/data/index" \
-  --out "$BUILD/ddksrc" --version "${VERSION:-1.3.0}"
+  --out "$BUILD/ddksrc" --version "${VERSION:-1.4.0}"
 
 xmllint --noout "$BUILD/ddksrc/Morads-Dictionary.xml"
 plutil -lint "$BUILD/ddksrc/Morads.plist"
@@ -60,13 +60,5 @@ ditto "$BUNDLE" "$DIST/$NAME.dictionary"
 )
 echo "SUCCESS: $DIST/$NAME.dictionary.zip"
 if [[ "${INSTALL:-0}" == 1 ]]; then
-  DEST="$HOME/Library/Dictionaries/$NAME.dictionary"
-  mkdir -p "$HOME/Library/Dictionaries"
-  if [[ -e "$DEST" ]]; then
-    mv "$DEST" "$DEST.backup.$(date +%Y%m%d-%H%M%S)"
-  fi
-  ditto "$DIST/$NAME.dictionary" "$DEST"
-  touch "$HOME/Library/Dictionaries"
-  open -a Dictionary
-  echo "Installed to $DEST. Open Dictionary > Settings and enable \"$NAME\"."
+  "$ROOT/scripts/install-macos.sh" "$DIST/$NAME.dictionary"
 fi

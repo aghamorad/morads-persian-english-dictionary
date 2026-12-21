@@ -14,8 +14,8 @@ A Persian → English dictionary for Kindle and an installable browser lookup ap
 
 | | |
 |---|---|
-| Version | 1.3.0 |
-| Canonical entries | 79,591 |
+| Version | 1.4.0 |
+| Canonical entries | 79,590 |
 | Indexed lookup terms | 921,287 |
 | Direction | Persian → English |
 | Format | MOBI7 Kindle dictionary + browser PWA + native Apple .dictionary |
@@ -115,9 +115,13 @@ Open http://localhost:8000. The browser downloads only the needed first-letter l
 
 ### Native macOS Dictionary.app source
 
-Since **v1.3.0** the same 79,591-entry lexicon is also published as a compiled
+Since **v1.3.0** (refined in **v1.4.0**) the lexicon is also published as a compiled
 **`.dictionary` bundle** for Apple's built-in Dictionary.app and system-wide
-**Look Up** — no browser, PWA or account needed.
+**Look Up** — no browser, PWA or account needed. **v1.4.0** fixes BiDi/RTL directionality
+(LTR English glosses, RTL Persian headwords and isolated embedded Persian runs), adds
+Dark Mode styling and register-tag pills, cleans HMT/Dehkhoda formatting glitches, removes
+the leaked `درباره این فرهنگ لغت` meta entry, and emits literal macOS Look Up indexes
+for ZWNJ, Arabic `ك`/`ي`/`ى`, ezafeh `ۀ`/`هٔ`, and plural ZWNJ forms.
 
 1. Download **`Morad's Persian-English Dictionary.dictionary.zip`** and `SHA256SUMS.txt`
    from the Releases page. Optionally verify: `shasum -a 256 -c SHA256SUMS.txt`.
