@@ -3,7 +3,7 @@
   "sources": {
     "hmt": {
       "filename": "hmt-body.data",
-      "url": "https://raw.githubusercontent.com/ehsania/Persian-Glossaries-for-Apple-Dictionary/master/HMT_Persian_English.dictionary/Contents/Body.data",
+      "url": "https://raw.githubusercontent.com/ehsania/Persian-Glossaries-for-Apple-Dictionary/61fa3ebbcbf1824ccddcd5d5bb09186888345f92/HMT_Persian_English.dictionary/Contents/Body.data",
       "sha256": "b182dc5d657657d356e3902472cbd34abeb8880dca9ea691b92d3285e3f6a0d0",
       "bytes": 14954057,
       "license": "MIT"
