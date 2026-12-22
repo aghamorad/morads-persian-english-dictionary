@@ -1,5 +1,6 @@
 build/apple-fa.xml
 build/source/
+build/ddk
 build/ddksrc/
 build/objects/
 build/webdata/
