@@ -200,7 +200,7 @@ const query = $("query"), results = $("results"), status = $("status");
 const thesQuery = $("thesQuery"), thesResults = $("thesResults"), thesStatus = $("thesStatus");
 const offlineBtns = [$("offlineDesktop"), $("offlineMobile")];
 const thesOfflineBtns = [$("thesOfflineDesktop"), $("thesOfflineMobile")];
-const STORE = "morad-persian-dictionary-v5";
+const STORE = `morad-persian-dictionary-${encodeURIComponent(new URL("./", location.href).pathname)}-v6`;
 const loaded = new Map();
 const MOBILE_MQ = window.matchMedia("(max-width: 640px)");
 
@@ -584,7 +584,13 @@ async function cachePaths(paths, buttons, label) {
   try {
     const cache = await caches.open(STORE);
     for (let i = 0; i < paths.length; i++) {
-      const url = new URL("./" + paths[i], location.href);
+      const base = new URL("./", location.href);
+      const url = new URL(paths[i], base);
+      const relative = url.pathname.slice(base.pathname.length);
+      if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname) || url.search || url.hash ||
+          !/^(?:index\.html|manifest\.webmanifest|sw\.js|icon\.svg|benign-monster-octopus\.png|cover\.png|data\/(?:manifest\.json|(?:index|entries|thesaurus)\/[a-zA-Z0-9_-]+\.json))$/.test(relative)) {
+        throw new Error("Unexpected offline asset path");
+      }
       const response = await fetch(url, { cache: "reload" });
       if (!response.ok) throw new Error("Download failed");
       await cache.put(url, response);

@@ -246,3 +246,9 @@ LICENSE-NOTICE.md   attribution and redistribution terms
 - The plural possessive series stops at the singular (`کتاب‌هایم`, `کتاب‌هایت`, `کتاب‌هایش`). The `-هایمان`, `-هایتان`, `-هایشان` forms were measured at roughly 4 MB of index for forms rarely typed, and were left out.
 
 This is a community release, not an Amazon dictionary.
+
+### Private QA installer and offline-cache behavior
+
+The installer stages a verified bundle in a hidden same-volume recovery directory before atomically exchanging it with an existing dictionary. A previous bundle remains recoverable at the printed `~/Library/Dictionaries/.dictionary-backups/…` path. It checks the dictionary bundle identifier and compiled artifacts and refuses symbolic links. Existing disabled/legacy dictionaries are not removed automatically. After installing, open Dictionary Settings to manage enabled dictionaries.
+
+The browser offline cache is isolated by deployment path. After upgrading from the old v5 cache, explicitly save the Persian and English packs again while online. The older shared cache is retained to avoid deleting another deployment’s offline data. The Update & Reload button activates a waiting worker; storage quota failures do not discard successful online lookups.
