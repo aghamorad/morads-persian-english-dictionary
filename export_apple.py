@@ -34,6 +34,7 @@ ZWNJ = "\u200c"
 KASREH = "\u0650"
 INVISIBLE_RE = re.compile(r"[\u200b\u200d\u200e\u200f\u00ad\ufeff\u202a-\u202e\u2066-\u2069\u0640]")
 PERSIAN_TO_ARABIC = str.maketrans({"ی": "ي", "ک": "ك"})
+DISPLAY_COMPATIBILITY = str.maketrans({"ے": "ی", "ە": "ه", "ہ": "ه", "ۂ": "ه", "ۃ": "ه"})
 DISPLAY_TRANSLATION = str.maketrans({
     "ي": "ی",
     "ى": "ی",
@@ -189,7 +190,7 @@ def clean_zwnj(text: str) -> str:
     text = re.sub(r"\s*\u200c\s*", ZWNJ, text)
     text = re.sub(r"\s+", " ", text).strip(" \t\r\n" + ZWNJ)
     # Normalize rare Kurdish/Urdu compatibility letters in displayed/indexed Persian forms.
-    text = text.translate(str.maketrans({"ے": "ی", "ە": "ه", "ہ": "ه", "ۂ": "ه", "ۃ": "ه"}))
+    text = text.translate(DISPLAY_COMPATIBILITY)
     return text
 
 
@@ -383,7 +384,7 @@ def headword_lookup_variants(
             variants.add(f"{stem}{ZWNJ}هات")
             variants.add(f"{stem}هات")
             variants.add(f"{stem} هات")
-    return {clean_zwnj(v) for v in variants if v and clean_zwnj(v)}
+    return {cleaned for v in variants if v and (cleaned := clean_zwnj(v))}
 
 
 def alias_lookup_variants(alias: str, stem: str) -> set[str]:
@@ -408,7 +409,7 @@ def alias_lookup_variants(alias: str, stem: str) -> set[str]:
     elif stem.endswith("ه") and alias in (f"{stem} ای", f"{stem} ی"):
         suffix = alias.split(" ", 1)[1]
         variants.add(f"{stem}{ZWNJ}{suffix}")
-    return {clean_zwnj(v) for v in variants if v and clean_zwnj(v)}
+    return {cleaned for v in variants if v and (cleaned := clean_zwnj(v))}
 
 
 def load_shards(shard_dir: Path) -> dict[str, dict]:
@@ -436,7 +437,6 @@ def _merge_entry_into(dst: dict, src: dict) -> None:
 
 def build(entries_dir: Path, index_dir: Path, out: Path, version: str = VERSION) -> dict:
     entries = load_shards(entries_dir)
-    index = load_shards(index_dir)
 
     # Filter leaked meta/navigation entries and sanitize bad ZWNJ in headwords.
     filtered_entries: dict[str, dict] = {}
@@ -445,6 +445,7 @@ def build(entries_dir: Path, index_dir: Path, out: Path, version: str = VERSION)
     dropped_meta = 0
     zwnj_cleaned_titles = 0
 
+    meta_folded = {fold_key(m) for m in META_HEADWORDS}
     for key, raw_entry in sorted(entries.items()):
         orig_word = raw_entry["word"]
         word = clean_zwnj(orig_word)
@@ -453,7 +454,8 @@ def build(entries_dir: Path, index_dir: Path, out: Path, version: str = VERSION)
             continue
         if word != orig_word:
             zwnj_cleaned_titles += 1
-        if word in META_HEADWORDS or fold_key(word) in {fold_key(m) for m in META_HEADWORDS}:
+        stem = fold_key(word)
+        if word in META_HEADWORDS or stem in meta_folded:
             dropped_meta += 1
             continue
         # If cleaning bad ZWNJ collides with an existing exact headword (e.g. آب‌ انبار -> آب‌انبار), merge it.
@@ -464,6 +466,7 @@ def build(entries_dir: Path, index_dir: Path, out: Path, version: str = VERSION)
             continue
         entry = {
             "word": word,
+            "stem": stem,
             "pos": list(raw_entry.get("pos", [])),
             "sources": {k: list(v) for k, v in raw_entry.get("sources", {}).items()},
         }
@@ -471,14 +474,17 @@ def build(entries_dir: Path, index_dir: Path, out: Path, version: str = VERSION)
         word_to_key[word] = key
         key_remap[key] = key
 
+    del entries, word_to_key  # Rendering owns only the filtered headwords.
     canonical_stems = {
-        fold_key(entry["word"])
+        entry["stem"]
         for entry in filtered_entries.values()
-        if " " not in entry["word"] and len(fold_key(entry["word"])) >= 2
+        if " " not in entry["word"] and len(entry["stem"]) >= 2
     }
 
     # Reverse index: target key -> set of searchable lookup strings
     aliases_for: dict[str, set[str]] = defaultdict(set)
+    index = load_shards(index_dir)
+    lookup_term_count = len(index)
     for term, target in index.items():
         mapped = key_remap.get(target)
         if mapped and mapped in filtered_entries:
@@ -486,12 +492,14 @@ def build(entries_dir: Path, index_dir: Path, out: Path, version: str = VERSION)
             if cleaned_term:
                 aliases_for[mapped].add(cleaned_term)
 
+    del index, key_remap  # Reversed aliases are the only index used below.
+
     # Reserve exact canonical headwords and their exact folded keys so aliases never hijack them.
     canonical_literals: dict[str, str] = {}
     for key, entry in filtered_entries.items():
         canonical_literals.setdefault(entry["word"], key)
     for key, entry in filtered_entries.items():
-        canonical_literals.setdefault(fold_key(entry["word"]), key)
+        canonical_literals.setdefault(entry["stem"], key)
 
     # Track every emitted d:index globally to guarantee ZERO duplicate collisions across entries.
     emitted_d_values: set[str] = set()
@@ -533,7 +541,7 @@ def build(entries_dir: Path, index_dir: Path, out: Path, version: str = VERSION)
                 continue
 
             entries_written += 1
-            stem = fold_key(word)
+            stem = entry["stem"]
             is_plural_entry = word.endswith("ها") and len(word.rstrip(ZWNJ)) >= 4 and fold_key(word[:-2]) in canonical_stems
             candidates: set[str] = {word}
 
@@ -600,7 +608,7 @@ def build(entries_dir: Path, index_dir: Path, out: Path, version: str = VERSION)
         "entries": entries_written,
         "dropped_meta_entries": dropped_meta,
         "zwnj_cleaned_titles": zwnj_cleaned_titles,
-        "lookup_terms_from_web": len(index),
+        "lookup_terms_from_web": lookup_term_count,
         "indexed_d_values": total_d_values,
         "cleaned_hmt_glosses": cleaned_hmt,
         "cleaned_dehkhoda_glosses": cleaned_dehkhoda,
