@@ -583,15 +583,15 @@ async function cachePaths(paths, buttons, label) {
   buttons.forEach(b => b.disabled = true);
   try {
     const cache = await caches.open(STORE);
+    const base = new URL("./", location.href);
     for (let i = 0; i < paths.length; i++) {
-      const base = new URL("./", location.href);
       const url = new URL(paths[i], base);
       const relative = url.pathname.slice(base.pathname.length);
       if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname) || url.search || url.hash ||
           !/^(?:index\.html|manifest\.webmanifest|sw\.js|icon\.svg|benign-monster-octopus\.png|cover\.png|data\/(?:manifest\.json|(?:index|entries|thesaurus)\/[a-zA-Z0-9_-]+\.json))$/.test(relative)) {
         throw new Error("Unexpected offline asset path");
       }
-      const response = await fetch(url, { cache: "reload" });
+      const response = await fetch(url, { cache: "reload", headers: { "X-Dictionary-Offline-Pack": "1" } });
       if (!response.ok) throw new Error("Download failed");
       await cache.put(url, response);
       msg(`Saving ${label}: ${i + 1} of ${paths.length} files`);
