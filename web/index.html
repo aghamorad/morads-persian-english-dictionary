@@ -201,10 +201,14 @@ const thesQuery = $("thesQuery"), thesResults = $("thesResults"), thesStatus = $
 const offlineBtns = [$("offlineDesktop"), $("offlineMobile")];
 const thesOfflineBtns = [$("thesOfflineDesktop"), $("thesOfflineMobile")];
 const STORE = `morad-persian-dictionary-${encodeURIComponent(new URL("./", location.href).pathname)}-v6`;
-const loaded = new Map();
+// Keep the current decoded lookup shard for each lookup lane. Older shards
+// retain their original compact response bytes, not a graph for every word;
+// even an unsaved session can revisit them without a new network request.
+const shardBytes = new Map(), pendingReads = new Map(), activeReads = new Map();
+const sortedKeys = new WeakMap();
 const MOBILE_MQ = window.matchMedia("(max-width: 640px)");
 
-let manifest, thesManifest, thesHeadsSet = null, thesHeadList = [];
+let manifest, thesManifest, thesHeadsSet = null, thesHeadList = [], thesLoading;
 let serial = 0, thesSerial = 0, debounce, thesDebounce;
 let currentEntry = null, currentMeaningPage = 0;
 let currentSuggestions = [], currentSuggestionPage = 0;
@@ -262,15 +266,33 @@ function thesShard(term) {
 function paragraph(text, className) {
   const p = document.createElement("p"); p.className = className || ""; p.textContent = text; return p;
 }
-async function json(path) {
-  if (!loaded.has(path)) {
-    const promise = fetch("./" + path).then(r => {
-      if (!r.ok) throw new Error("Could not load " + path);
-      return r.json();
-    }).catch(e => { loaded.delete(path); throw e; });
-    loaded.set(path, promise);
+async function fetchJSONResponse(path) {
+  const response = await fetch("./" + path);
+  if (!response.ok) throw new Error("Could not load " + path);
+  return response;
+}
+function json(path) {
+  const lane = /^(data\/(?:index|entries|thesaurus))\/[^/]+\.json$/.exec(path)?.[1];
+  if (!lane || path.endsWith("/manifest.json") || path.endsWith("/headwords.json")) {
+    return fetchJSONResponse(path).then(response => response.json());
   }
-  return loaded.get(path);
+  const active = activeReads.get(lane);
+  if (active?.path === path) return active.read;
+  let read = pendingReads.get(path);
+  if (!read) {
+    read = (async () => {
+      const bytes = shardBytes.get(path) || await (await fetchJSONResponse(path)).blob();
+      const value = await new Response(bytes).json();
+      // Keep only successfully decoded input; a failed fetch/parse can retry.
+      shardBytes.set(path, bytes);
+      return value;
+    })().finally(() => pendingReads.delete(path));
+    pendingReads.set(path, read);
+  }
+  const slot = { path, read };
+  activeReads.set(lane, slot);
+  read.catch(() => { if (activeReads.get(lane) === slot) activeReads.delete(lane); });
+  return read;
 }
 function makePager(page, totalPages, onPage) {
   const pager = document.createElement("div"); pager.className = "pager";
@@ -283,32 +305,26 @@ function makePager(page, totalPages, onPage) {
   pager.append(prev, info, next);
   return pager;
 }
-function flattenMeanings(entry) {
-  const items = [];
-  for (const [name, meanings] of Object.entries(entry.sources)) {
-    for (const meaning of meanings) items.push({ source: name, text: meaning });
-  }
-  return items;
-}
-function renderMeaningItem(item) {
+function renderMeaningItem(text) {
   const li = document.createElement("li");
-  const match = item.text.match(/^\[([^\]]+)\]\s*(.*)$/s);
+  const match = text.match(/^\[([^\]]+)\]\s*(.*)$/s);
   if (match) {
     for (const tag of match[1].split(", ")) {
       const badge = document.createElement("span"); badge.className = "tag"; badge.textContent = tag;
       li.append(badge);
     }
     li.append(document.createTextNode(match[2]));
-  } else li.textContent = item.text;
+  } else li.textContent = text;
   return li;
 }
 function renderEntry() {
   if (!currentEntry) return;
-  const items = flattenMeanings(currentEntry);
-  const perPage = MOBILE_MQ.matches ? 4 : items.length || 1;
-  const totalPages = Math.max(1, Math.ceil(items.length / perPage));
+  const sources = Object.entries(currentEntry.sources);
+  const count = sources.reduce((sum, [, meanings]) => sum + meanings.length, 0);
+  const perPage = MOBILE_MQ.matches ? 4 : count || 1;
+  const totalPages = Math.max(1, Math.ceil(count / perPage));
   currentMeaningPage = Math.min(Math.max(0, currentMeaningPage), totalPages - 1);
-  const slice = items.slice(currentMeaningPage * perPage, (currentMeaningPage + 1) * perPage);
+  const first = currentMeaningPage * perPage, end = Math.min(count, first + perPage);
 
   const article = document.createElement("article"); article.className = "entry";
   const head = document.createElement("div"); head.className = "entry-head";
@@ -317,16 +333,16 @@ function renderEntry() {
   if (currentEntry.pos.length) head.append(paragraph(currentEntry.pos.join(" · "), "pos"));
   article.append(head);
 
-  const groups = new Map();
-  for (const item of slice) {
-    if (!groups.has(item.source)) groups.set(item.source, []);
-    groups.get(item.source).push(item);
-  }
-  for (const [name, group] of groups.entries()) {
+  let offset = 0;
+  for (const [name, meanings] of sources) {
+    const start = offset;
+    offset += meanings.length;
+    const lo = Math.max(first, start), hi = Math.min(end, offset);
+    if (lo >= hi) continue;
     const section = document.createElement("section"); section.className = "source";
     const heading = document.createElement("h3"); heading.textContent = name; section.append(heading);
-    const list = document.createElement("ol"); list.dir = "ltr"; list.start = items.indexOf(group[0]) + 1;
-    for (const item of group) list.append(renderMeaningItem(item));
+    const list = document.createElement("ol"); list.dir = "ltr"; list.start = lo + 1;
+    for (let i = lo; i < hi; i++) list.append(renderMeaningItem(meanings[i - start]));
     section.append(list); article.append(section);
   }
   if (totalPages > 1) article.append(makePager(currentMeaningPage, totalPages, p => { currentMeaningPage = p; renderEntry(); }));
@@ -370,7 +386,8 @@ function renderSuggestions() {
 }
 function showSuggestions(index, term) {
   currentEntry = null;
-  const keys = Object.keys(index).sort();
+  let keys = sortedKeys.get(index);
+  if (!keys) { keys = Object.keys(index).sort(); sortedKeys.set(index, keys); }
   const start = lowerBound(keys, term), seen = new Set(), suggestions = [];
   for (let i = start; i < keys.length && suggestions.length < 48 && keys[i].startsWith(term); i++) {
     const key = index[keys[i]];
@@ -434,6 +451,11 @@ async function ensureThesaurus() {
     if (!thesQuery.value.trim() && !thesResults.children.length) renderThesStarters();
     return true;
   }
+  if (thesLoading) return thesLoading;
+  thesLoading = loadThesaurus();
+  try { return await thesLoading; } finally { thesLoading = null; }
+}
+async function loadThesaurus() {
   try {
     thesStatus.textContent = "Loading thesaurus index…";
     const [m, list] = await Promise.all([
