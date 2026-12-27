@@ -427,6 +427,8 @@ async function lookup() {
     if (id === serial) status.textContent = manifest.entries.toLocaleString() + " entries · " + manifest.lookup_terms.toLocaleString() + " searchable forms";
   } catch (e) {
     if (id === serial) {
+      currentEntry = null;
+      currentSuggestions = [];
       results.replaceChildren(paragraph("This word could not be loaded. Connect to the internet or save the dictionary offline.", "empty"));
       status.textContent = "Lookup unavailable";
     }
@@ -592,6 +594,8 @@ async function lookupThesaurus() {
     }
   } catch (e) {
     if (id === thesSerial) {
+      currentThesGroup = null;
+      currentThesSuggestions = [];
       thesResults.replaceChildren(paragraph("Could not load this word. Check your connection or save the thesaurus offline.", "empty"));
       thesStatus.textContent = "Lookup unavailable";
     }

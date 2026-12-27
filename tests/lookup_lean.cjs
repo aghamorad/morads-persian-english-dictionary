@@ -77,6 +77,10 @@ function payload(url) {
       {stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe']});
   let id = 0, buf = '', ses;
   const callbacks = new Map();
+  chrome.once('exit', () => {
+    for (const [, reject] of callbacks.values()) reject(Error('isolated browser exited'));
+    callbacks.clear();
+  });
   const send = (method, params = {}, sessionId = ses) => new Promise((yes, no) => {
     const n = ++id;
     callbacks.set(n, [yes, no]);
@@ -154,6 +158,24 @@ function payload(url) {
       assert.equal(x.suggestions.length, 8);
       assert.equal(x.suggestions[0], 'انمونه00000')
     }
+    const failureResize = await ev(`(async()=>{
+      // A valid search is followed by a missing shard in each pane.
+      // Simulate the same matchMedia change that resizing a phone dispatches.
+      query.value='انمونه00001';await lookup();
+      thesQuery.value='ALPHA';await lookupThesaurus();
+      const f=window.fetch;
+      window.fetch=url=>String(url).endsWith('/0628.json')||String(url).endsWith('/b.json')
+        ? Promise.resolve(new Response('missing',{status:404})) : f.call(window,url);
+      try {
+        query.value='بنمونه00001';await lookup();
+        thesQuery.value='bad-fixture';await lookupThesaurus();
+        const unavailable=()=>status.textContent==='Lookup unavailable'&&thesStatus.textContent==='Lookup unavailable'
+          && !results.querySelector('h2')&&!thesResults.querySelector('h2');
+        if(!unavailable())throw Error('fixture failed to exercise unavailable');
+        MOBILE_MQ.dispatchEvent(new Event('change'));
+        return unavailable();
+      } finally {window.fetch=f}
+    })()`);
     const before = await proc(), start = Date.now();
     let maxRss = 0;
     for (const c of letters) {
@@ -221,7 +243,7 @@ function payload(url) {
         starts.join(',')==='1,6002' && !results.querySelector('.pager')})()`));
     console.log(JSON.stringify({
       results: results.map(({values, starts, suggestions, ...rest}) => rest),
-      headSets: setCount,
+      headSets: setCount, failureResize,
       traversalCpuMs: (end.cpu - before.cpu) * 1000,
       traversalMs: idleT - start,
       heapAfterGC: heap.usedSize,
@@ -240,12 +262,13 @@ function payload(url) {
         assert.equal(x.sorts, 0);
         assert.equal(x.allocRows, 0)
       }
-      assert.equal(setCount, 1)
+      assert.equal(setCount, 1);
+      assert.equal(failureResize,true,"A resize must not resurrect stale failed entries")
     }
   } finally {
     clearTimeout(timeout);
     chrome.kill();
-    await new Promise(r => chrome.exitCode !== null ? r() : chrome.once('exit', r));
+    await new Promise(r => chrome.exitCode !== null || chrome.signalCode !== null ? r() : chrome.once('exit', r));
     server.close();
     fs.rmSync(profile, {recursive: true, force: true, maxRetries: 3});
   }
